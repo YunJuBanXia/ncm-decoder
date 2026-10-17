@@ -1,4 +1,8 @@
+/.vscode
+/.idea
 /target
+*.md
+!README.md
 
 *.ncm
 *.mp3
