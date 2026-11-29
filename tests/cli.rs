@@ -9,6 +9,50 @@ fn command_definition_is_valid() {
 }
 
 #[test]
+fn force_defaults_to_false_and_accepts_short_long_and_combined_flags() {
+    let args = Args::try_parse_from(["ncm_decoder", "-i", "one.ncm"]).unwrap();
+    assert!(!args.force);
+    for flag in ["-f", "--force"] {
+        let args = Args::try_parse_from(["ncm_decoder", flag, "-i", "one.ncm", "two.ncm"]).unwrap();
+        args.validate().unwrap();
+        assert!(args.force);
+        assert_eq!(args.input, ["one.ncm", "two.ncm"]);
+    }
+    let args = Args::try_parse_from(["ncm_decoder", "-frd", "music"]).unwrap();
+    args.validate().unwrap();
+    assert!(args.force && args.recursive);
+    assert_eq!(args.directory.as_deref(), Some(Path::new("music")));
+}
+
+#[test]
+fn force_does_not_bypass_source_requirements_or_conflicts() {
+    assert_eq!(
+        Args::try_parse_from(["ncm_decoder", "-f"])
+            .unwrap_err()
+            .kind(),
+        ErrorKind::MissingRequiredArgument
+    );
+    for flags in [
+        vec!["-f", "-i", "one.ncm", "-d", "."],
+        vec!["-f", "-r", "-i", "one.ncm"],
+    ] {
+        let error = Args::try_parse_from(std::iter::once("ncm_decoder").chain(flags)).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::ArgumentConflict);
+    }
+    let args = Args::try_parse_from([
+        "ncm_decoder",
+        "-f",
+        "-i",
+        "one.ncm",
+        "two.ncm",
+        "-o",
+        "both.mp3",
+    ])
+    .unwrap();
+    assert!(args.validate().is_err());
+}
+
+#[test]
 fn input_accepts_multiple_values_and_repeated_flags() {
     for flag in ["-i", "--input"] {
         let args = Args::try_parse_from([

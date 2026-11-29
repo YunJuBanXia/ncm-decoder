@@ -97,6 +97,7 @@ fn collect_jobs(args: &Args) -> Result<Vec<Job>> {
             output: OutputOptions {
                 directory,
                 filename: args.output.clone(),
+                force: args.force,
             },
         });
     }

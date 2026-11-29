@@ -1,7 +1,4 @@
-use std::{
-    num::NonZeroUsize,
-    path::PathBuf
-};
+use std::{num::NonZeroUsize, path::PathBuf};
 
 use clap::{Arg, ArgAction, ArgGroup, CommandFactory, Parser, error::ErrorKind};
 
@@ -25,6 +22,10 @@ pub struct Args {
     /// Decode all NCM files in the specified directory
     #[arg(short, long, value_name = "DIR")]
     pub directory: Option<PathBuf>,
+
+    /// Force overwriting existing output files
+    #[arg(short, long)]
+    pub force: bool,
 
     /// Specify one or more input NCM files
     #[arg(short, long, value_name = "FILE", num_args = 1..)]

@@ -21,6 +21,7 @@ struct MetaInfo {
 pub struct OutputOptions {
     pub directory: Option<PathBuf>,
     pub filename: Option<PathBuf>,
+    pub force: bool,
 }
 
 pub fn decode<P: AsRef<Path>>(file_path: P) -> Result<()> {
@@ -29,7 +30,7 @@ pub fn decode<P: AsRef<Path>>(file_path: P) -> Result<()> {
     Ok(())
 }
 
-/// Decode one file. Output files are created exclusively so concurrent jobs cannot overwrite them.
+/// Decode one file, preserving existing output unless `options.force` is set.
 pub fn decode_with_options<P: AsRef<Path>>(
     file_path: P,
     options: &OutputOptions,
@@ -123,6 +124,12 @@ pub fn decode_with_options<P: AsRef<Path>>(
     );
 
     let output_path = output_path(path_ref, options, &format_ext)?;
+    if options.force && output_path.try_exists()? {
+        ensure!(
+            fs::canonicalize(path_ref)? != fs::canonicalize(&output_path)?,
+            "output path points to the input file; refusing to overwrite the input"
+        );
+    }
     if let Some(parent) = output_path
         .parent()
         .filter(|path| !path.as_os_str().is_empty())
@@ -130,21 +137,43 @@ pub fn decode_with_options<P: AsRef<Path>>(
         fs::create_dir_all(parent)
             .with_context(|| format!("cannot create output directory {}", parent.display()))?;
     }
-    let mut output_file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&output_path)
-        .with_context(|| {
-            format!(
-                "cannot create output {} (existing files are not overwritten)",
-                output_path.display()
-            )
-        })?;
+    // Open the output file for writing, respecting the force option.
+    let mut output_file = if options.force {
+        let output_file = OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(&output_path)
+            .with_context(|| format!("cannot open output {}", output_path.display()))?;
+        // Truncate only after locking: another forced job may be writing this target.
+        // Closing the handle releases the lock after the complete write.
+        output_file
+            .lock()
+            .with_context(|| format!("cannot lock output {}", output_path.display()))?;
+        output_file
+            .set_len(0)
+            .with_context(|| format!("cannot truncate output {}", output_path.display()))?;
+        output_file
+    } else {
+        OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&output_path)
+            .with_context(|| {
+                format!(
+                    "output file {} already exists, skipped (existing files are not overwritten; use --force to overwrite)",
+                    output_path.display()
+                )
+            })?
+    };
+
     let result = write_audio(&mut file, &mut output_file, &sbox);
     drop(output_file);
     if let Err(error) = result {
-        // Remove only the partial file created by this job, after closing it on Windows.
-        let _ = fs::remove_file(&output_path);
+        // A forced target may already be open by another waiting writer. Do not unlink it.
+        if !options.force {
+            let _ = fs::remove_file(&output_path);
+        }
         return Err(error.context(format!("failed to write {}", output_path.display())));
     }
     Ok(output_path)
